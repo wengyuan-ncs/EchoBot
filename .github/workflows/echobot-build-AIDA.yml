@@ -3,22 +3,21 @@ name: .NET BOT D1 BUILD AIDA
 on:
   push:
     branches:
-      - 'main'
+      - main
     paths:
-      - './Samples/PublicSamples/EchoBot/src/**'
-      - .github/workflows/echobot-build-AIDA.yml
+      - 'EchoBot/src/**'
+      - '.github/workflows/echobot-build-AIDA.yml'
 
   pull_request:
     branches:
-      - 'main'
+      - main
     paths:
-      - './Samples/PublicSamples/EchoBot/src/**'
-      - .github/workflows/echobot-build-AIDA.yml
+      - 'EchoBot/src/**'
+      - '.github/workflows/echobot-build-AIDA.yml'
 
   workflow_dispatch:
 
 env:
-  # /home/runner/work/publish
   Base:        publish
   Component:   EchoBot
   BuildName:   0.1.${{ github.run_number }}
@@ -28,49 +27,63 @@ env:
 
 jobs:
   build:
-
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v2
+    - name: Checkout Repo
+      uses: actions/checkout@v2
 
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v1
-    
-    - name: Navigate to Workspace
-      run: cd $GITHUB_WORKSPACE
 
-    - name: Run pwsh
-      shell: pwsh
-      run: | 
-        echo "${{ env.Base }}/${{ env.Component }}/${{ env.BuildName }}/"
-    - uses: nuget/setup-nuget@v1
-    - run: nuget restore Samples\PublicSamples\EchoBot\src\EchoBot.sln
-    
+    - name: Setup NuGet
+      uses: nuget/setup-nuget@v1
+
+    ###########################################################
+    # FIXED: Correct solution path
+    ###########################################################
+    - name: Restore NuGet packages
+      run: nuget restore EchoBot\src\EchoBot.sln
+
+    ###########################################################
+    # Build directory for artifacts
+    ###########################################################
     - name: Create Build Directory
       run: mkdir ${{ env.Base }}/${{ env.Component }}/${{ env.BuildName }}/
-    
+
+    ###########################################################
+    # FIXED: Build correct solution path
+    ###########################################################
     - name: Build Solution
       run: |
-        msbuild.exe Samples\PublicSamples\EchoBot\src\EchoBot.sln /nologo /p:platform="x64" /p:OutDir=${{ github.workspace }}/${{ env.Base }}/${{ env.Component }}/${{ env.BuildName }}/
-        
-    - name: Run pwsh
+        msbuild.exe EchoBot\src\EchoBot.sln `
+          /nologo `
+          /p:platform="x64" `
+          /p:OutDir=${{ github.workspace }}\${{ env.Base }}\${{ env.Component }}\${{ env.BuildName }}\
+
+    - name: Show Build Output
       shell: pwsh
-      run: | 
-        Get-ChildItem -Path ${{ github.workspace }}\${{ env.Base }}\${{ env.Component }}\${{ env.BuildName }}\
-        echo ${{ github.workspace }}
-    
+      run: |
+        Get-ChildItem -Path "${{ github.workspace }}\${{ env.Base }}\${{ env.Component }}\${{ env.BuildName }}\"
+        echo "Workspace: ${{ github.workspace }}"
+
+    ###########################################################
+    # Azure Login
+    ###########################################################
     - name: Login via Az module
       uses: azure/login@v2
       with:
         creds: ${{ secrets.AZURE_CREDENTIALS_AIDA_BOT }}
         enable-AzPSSession: true
 
+    ###########################################################
+    # Upload Build Artifacts to Blob Storage
+    ###########################################################
     - name: G1_RG_UploadArtifacts_to_Blob
       uses: Azure/powershell@v2
       with:
         inlineScript: |
-          Get-ChildItem -Path  ./${{ env.Base }}/${{ env.Component }}/${{ env.BuildName }}/ # -Recurse
+          Get-ChildItem -Path "./${{ env.Base }}/${{ env.Component }}/${{ env.BuildName }}/"
 
           $Params = @{
             App           = 'BOT'
@@ -80,9 +93,12 @@ jobs:
             OrgName       = $env:OrgName
             Location      = $env:location
           }
-          & ./Samples/PublicSamples/EchoBot/ADF/release-az/Sync-AzBuildComponent.ps1 @Params
+          & ./EchoBot/ADF/release-az/Sync-AzBuildComponent.ps1 @Params
         azPSVersion: latest
 
+    ###########################################################
+    # Update Metadata in Blob Storage
+    ###########################################################
     - name: G1_RG_UpdateBuildMeta_to_Blob
       uses: Azure/powershell@v2
       with:
@@ -99,8 +115,5 @@ jobs:
             Location      = $env:location
             Environment   = $env:Environment
           }
-          & ./Samples/PublicSamples/EchoBot/ADF/release-az/Update-AzBuildMetaData.ps1 @Params
+          & ./EchoBot/ADF/release-az/Update-AzBuildMetaData.ps1 @Params
         azPSVersion: latest
-
-
-
